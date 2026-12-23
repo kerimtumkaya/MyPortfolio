@@ -1,0 +1,5 @@
+# Discord bildirimleri
+discord.py>=2.6
+pandas>=2.1.4
+tabulate>=0.9
+yfinance>=1.0

@@ -1,8 +1,9 @@
+"""Tahmin sayfasını açar: python run_streamlit.py"""
 import subprocess
 import sys
+from pathlib import Path
 
-def run_streamlit():
-    subprocess.run([sys.executable, "-m", "streamlit", "run", "pycaret_streamlit.py"])
+PAGE = Path(__file__).with_name("pycaret_streamlit.py")
 
 if __name__ == "__main__":
-    run_streamlit()
+    sys.exit(subprocess.run([sys.executable, "-m", "streamlit", "run", str(PAGE)], check=False).returncode)
