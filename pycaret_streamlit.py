@@ -1,90 +1,83 @@
-import streamlit as st
-import pandas as pd
-import yfinance as yf
-from pycaret.regression import *
-import plotly.graph_objs as go
+"""Bir hissenin fiyat grafiği (EMA, VWMA) ve PyCaret ile eğitilen model."""
 import matplotlib.pyplot as plt
-
-# EMA hesaplama fonksiyonu
-def calculate_ema(df, column, window):
-    return df[column].ewm(span=window, adjust=False).mean()
-
-# VWMA hesaplama fonksiyonu
-def calculate_vwma(data, window):
-    data['Typical_Price'] = (data['High'] + data['Low'] + data['Close']) / 3
-    vwp = (data['Typical_Price'] * data['Volume']).rolling(window=window).sum() / data['Volume'].rolling(window=window).sum()
-    return vwp
-
-# Streamlit başlığı
-st.title("Stock Price Prediction")
-
-# Kullanıcıdan hisse senedi sembolü al
-ticker = st.text_input("Plase, enter the stock's ticker (örneğin: AAPL):", "AAPL")
-
-# Veriyi Yfinance'dan çek
-st.write(f"{ticker} Data collecting for the stock...")
-data = yf.download(ticker, period="max")
-
-# EMA ve VWMA hesapla
-st.write("Calculating EMA and VWMA...")
-data['EMA_200'] = calculate_ema(data, 'Close', 200)
-data['VWMA_200'] = calculate_vwma(data, 200)
-data['EMA_100'] = calculate_ema(data, 'Close', 100)
-data['VWMA_100'] = calculate_vwma(data, 100)
+import pandas as pd
+import plotly.graph_objs as go
+import streamlit as st
+import yfinance as yf
+from pycaret.regression import compare_models, predict_model, setup
 
 
-# Veriyi görüntüle
-st.subheader(f"Prices for {ticker}")
-st.write(data.tail())
+def load_prices(ticker: str) -> pd.DataFrame:
+    data = yf.download(ticker, period="max", progress=False)
+    if data is None or data.empty:
+        return pd.DataFrame()
+    data.columns = data.columns.get_level_values(0)     # yfinance sütunlara hisse adını da ekler
+    return data
 
-# Veriyi görselleştir
-# Veriyi görselleştir
-st.subheader(f"Price Plot for {ticker}")
 
-fig = go.Figure()
+def calculate_ema(prices: pd.Series, window: int) -> pd.Series:
+    return prices.ewm(span=window, adjust=False).mean()
 
-# Kapanış fiyatını ekle
-fig.add_trace(go.Scatter(x=data.index, y=data['Close'], mode='lines', name='Close Price'))
 
-# EMA 100'yi ekle
-fig.add_trace(go.Scatter(x=data.index, y=data['EMA_100'], mode='lines', name='EMA 100', line=dict(dash='dash')))
+def calculate_vwma(data: pd.DataFrame, window: int) -> pd.Series:
+    traded = data["Typical_Price"] * data["Volume"]
+    return traded.rolling(window=window).sum() / data["Volume"].rolling(window=window).sum()
 
-# VWMA 100'yi ekle
-fig.add_trace(go.Scatter(x=data.index, y=data['VWMA_100'], mode='lines', name='VWMA 100', line=dict(dash='dash')))
 
-# EMA 200'yi ekle
-fig.add_trace(go.Scatter(x=data.index, y=data['EMA_200'], mode='lines', name='EMA 200', line=dict(dash='dash')))
+def add_indicators(data: pd.DataFrame) -> pd.DataFrame:
+    data = data.copy()
+    data["Typical_Price"] = (data["High"] + data["Low"] + data["Close"]) / 3
+    for window in (200, 100):
+        data[f"EMA_{window}"] = calculate_ema(data["Close"], window)
+        data[f"VWMA_{window}"] = calculate_vwma(data, window)
+    return data
 
-# VWMA 200'yi ekle
-fig.add_trace(go.Scatter(x=data.index, y=data['VWMA_200'], mode='lines', name='VWMA 200', line=dict(dash='dash')))
 
-# Grafiğe başlık ve etiketler ekle
-fig.update_layout(
-    title=f"{ticker} Price Plot",
-    xaxis_title="Date",
-    yaxis_title="Price",
-    xaxis_rangeslider_visible=True
-)
+def price_figure(data: pd.DataFrame, ticker: str) -> go.Figure:
+    fig = go.Figure(go.Scatter(x=data.index, y=data["Close"], mode="lines", name="Close Price"))
+    for column in ("EMA_100", "VWMA_100", "EMA_200", "VWMA_200"):
+        fig.add_trace(go.Scatter(x=data.index, y=data[column], mode="lines", name=column.replace("_", " "),
+                                 line={"dash": "dash"}))
+    fig.update_layout(title=f"{ticker} Price Plot", xaxis_title="Date", yaxis_title="Price",
+                      xaxis_rangeslider_visible=True)
+    return fig
 
-# Grafiği Streamlit ile göster
-st.plotly_chart(fig)
 
-# PyCaret modeli eğit
-st.write("ML model training with the stock's prices...")
-exp_name = setup(data=data, target='Close')
-best_model = compare_models()
+def prediction_figure(data: pd.DataFrame, predictions: pd.DataFrame) -> plt.Figure:
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.plot(data.index, data["Close"], label="Actual")
+    ax.plot(predictions.index, predictions["prediction_label"], label="Predicted", linestyle="--")
+    ax.legend(loc="best")
+    return fig
 
-# Tahmin yap
-st.write("Making predictions...")
-predictions = predict_model(best_model, data=data)
 
-st.subheader(f"Predictions for {ticker}")
-st.write(predictions.head())
+def main() -> None:
+    st.title("Stock Price Prediction")
+    ticker = st.text_input("Please enter the stock's ticker (örneğin: AAPL):", "AAPL").strip()
+    st.write(f"{ticker} Data collecting for the stock...")
+    data = load_prices(ticker) if ticker else pd.DataFrame()
+    if data.empty:
+        st.error("No price data for this ticker.")
+        return
+    st.write("Calculating EMA and VWMA...")
+    data = add_indicators(data)
+    st.subheader(f"Prices for {ticker}")
+    st.write(data.tail())
+    st.subheader(f"Price Plot for {ticker}")
+    st.plotly_chart(price_figure(data, ticker))
 
-# Tahmin sonuçlarını görselleştir
-st.subheader("Results")
-plt.figure(figsize=(10, 5))
-plt.plot(data.index, data['Close'], label='Actual')
-plt.plot(predictions.index, predictions['prediction_label'], label='Predicted', linestyle='--')
-plt.legend(loc='best')
-st.pyplot(plt)
+    st.write("ML model training with the stock's prices...")
+    setup(data=data, target="Close")
+    best_model = compare_models()
+    st.write("Making predictions...")
+    predictions = predict_model(best_model, data=data)
+    st.subheader(f"Predictions for {ticker}")
+    st.write(predictions.head())
+    st.subheader("Results")
+    fig = prediction_figure(data, predictions)
+    st.pyplot(fig)
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    main()

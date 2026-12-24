@@ -1,0 +1,9 @@
+# Tahmin sayfası (Python 3.10 ya da 3.11; PyCaret daha yenisinde açılmıyor)
+matplotlib>=3.7.5
+pandas>=2.1.4
+plotly>=5.24
+pyarrow>=23.0.1,<25    # 25 ve sonrası NumPy 2 ister, PyCaret 1.x kullanıyor
+pycaret>=3.3.2
+six>=1.16           # PyCaret kullanıyor ama kendisi kurmuyor
+streamlit>=1.54
+yfinance>=1.0
